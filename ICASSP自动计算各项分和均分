@@ -1,0 +1,141 @@
+// ==UserScript==
+// @name         ICASSP Review Score Annotator
+// @namespace    https://icassp-exact-score
+// @version      0.3
+// @description  Annotate ICASSP reviews with exact scores strictly following the rubric
+// @include      https://cmsworkshops.com/ICASSP2026/papers/*
+// @grant        none
+// ==/UserScript==
+
+(function () {
+  'use strict';
+
+  console.log('[ICASSP] Script loaded');
+
+  const SCORE_RULES = [
+    { key: 'clearly out of scope', score: 0 },
+    { key: 'scope relevance is marginal', score: 1 },
+    { key: 'clearly within scope', score: 2 },
+
+    { key: 'technically sound without any identifiable', score: 4 },
+    { key: 'some minor concerns', score: 3 },
+    { key: 'moderate concerns', score: 2 },
+    { key: 'major errors', score: 1 },
+
+    { key: 'highly novel', score: 4 },
+    { key: 'substantial novelty', score: 3 },
+    { key: 'moderate novelty', score: 2 },
+    { key: 'limited novelty', score: 1 },
+    { key: 'not novel', score: 0 },
+
+    { key: 'sufficient validation', score: 3 },
+    { key: 'limited but convincing', score: 2 },
+    { key: 'lacking in some respect', score: 1 },
+    { key: 'insufficient validation', score: 0 },
+
+    { key: 'highly significant', score: 5 },
+    { key: 'substantial contribution', score: 4 },
+    { key: 'moderate contribution', score: 3 },
+    { key: 'insufficient contribution', score: 2 },
+    { key: 'limited contribution', score: 1 },
+    { key: 'insignificant contribution', score: 0 },
+
+    { key: 'complete list of references without any significant omissions', score: 3 },
+    { key: 'a largely complete list of references', score: 2 },
+    { key: 'some significant omissions', score: 1 },
+    { key: 'one or more major omissions', score: 0 },
+
+    { key: 'all references are directly relevant', score: 3 },
+    { key: 'some of the references are of limited relevance', score: 2 },
+    { key: 'some of the references are clearly irrelevant', score: 1 },
+    { key: 'a significant number of references are clearly irrelevant', score: 0 },
+
+    { key: 'well-structured and clearly written', score: 4 },
+    { key: 'some minor structural', score: 3 },
+    { key: 'moderate issues of exposition', score: 2 },
+    { key: 'serious structural, language', score: 1 },
+    { key: 'incomprehensible', score: 0 }
+  ];
+
+  function normalize(text) {
+    return text.toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+
+  function getScore(text) {
+    const t = normalize(text);
+    for (const rule of SCORE_RULES) {
+      if (t.includes(rule.key)) return rule.score;
+    }
+    return null;
+  }
+
+  function isReviewerHeader(el) {
+    return el.classList.contains('card-header') &&
+           el.classList.contains('bg-dark') &&
+           /Reviewer/i.test(el.innerText);
+  }
+
+  function annotate() {
+    document.querySelectorAll('.card-header.bg-dark').forEach(header => {
+      if (!isReviewerHeader(header)) return;
+      if (header.dataset.scored === 'true') return;
+
+      let total = 0;
+      header.dataset.scored = 'true';
+
+      const card = header.closest('.card');
+      if (!card) return;
+
+      const cells = card.querySelectorAll('.col.cms-bg-review');
+
+      cells.forEach(cell => {
+        if (cell.dataset.scored === 'true') return;
+        if (cell.querySelector('pre')) return;
+
+        const score = getScore(cell.innerText || '');
+        if (score !== null) {
+          total += score;
+          cell.dataset.scored = 'true';
+          cell.innerHTML =
+            `<strong style="color:#c00000">[${score}]</strong> ` + cell.innerHTML;
+        }
+      });
+
+      header.dataset.totalScore = total;
+      header.innerHTML +=
+        ` <span class="icassp-total" style="margin-left:8px;color:#ffd966;font-weight:bold">(Total: ${total})</span>`;
+    });
+
+    renderAverage();
+  }
+
+  function renderAverage() {
+    const headers = [...document.querySelectorAll('.card-header.bg-dark')]
+      .filter(h => h.dataset.totalScore !== undefined);
+
+    if (headers.length === 0) return;
+
+    const sum = headers.reduce((s, h) => s + Number(h.dataset.totalScore), 0);
+    const avg = (sum / headers.length).toFixed(1);
+
+    const container = document.querySelector('.card.border-info .card-header');
+    if (!container) return;
+
+    if (container.querySelector('.icassp-average')) return;
+
+    const avgNode = document.createElement('div');
+    avgNode.className = 'icassp-average';
+    avgNode.style.cssText =
+      'margin-top:4px;font-weight:bold;color:#0a58ca';
+
+    avgNode.textContent =
+      `Average Score: ${avg}   (${headers.length} reviewers)`;
+
+    container.appendChild(avgNode);
+  }
+
+  const observer = new MutationObserver(annotate);
+  observer.observe(document.body, { childList: true, subtree: true });
+
+  setTimeout(annotate, 1500);
+})();
